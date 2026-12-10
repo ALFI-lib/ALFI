@@ -6,3 +6,4 @@
 #include "ALFI/poly.h"
 #include "ALFI/ratf.h"
 #include "ALFI/spline.h"
+#include "ALFI/smooth.h"

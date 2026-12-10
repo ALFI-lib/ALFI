@@ -116,6 +116,22 @@ public:
 	};
 	static const inline size_t hermite_spline_default_boundaries_type_index = 0;
 
+	static const inline std::vector<std::pair<QString,alfi::smooth::MovingAverage<>::Type>> moving_average_types = {
+		{"Left", alfi::smooth::MovingAverage<>::Type::LEFT},
+		{"Center Left", alfi::smooth::MovingAverage<>::Type::CENTER_LEFT},
+		{"Center Right", alfi::smooth::MovingAverage<>::Type::CENTER_RIGHT},
+		{"Right", alfi::smooth::MovingAverage<>::Type::RIGHT},
+	};
+	static const inline size_t moving_average_type_index = 3;
+
+	static const inline std::vector<std::pair<QString,alfi::smooth::ExponentialMovingAverage<>::Type>> exponential_moving_average_types = {
+		{"Left", alfi::smooth::ExponentialMovingAverage<>::Type::LEFT},
+		{"Center Left", alfi::smooth::ExponentialMovingAverage<>::Type::CENTER_LEFT},
+		{"Center Right", alfi::smooth::ExponentialMovingAverage<>::Type::CENTER_RIGHT},
+		{"Right", alfi::smooth::ExponentialMovingAverage<>::Type::RIGHT},
+	};
+	static const inline size_t exponential_moving_average_type_index = 3;
+
 	PlotWindow() {
 		static const QStringList distribution_types {
 			"Uniform", "Quadratic", "Cubic", "Chebyshev", "Stretched Chebyshev", "Augmented Chebyshev", "Chebyshev Second Kind",
@@ -144,6 +160,8 @@ public:
 		_a_spin_box = create_spin_box<double, QDoubleSpinBox>(-10, -0.1);
 		_b_spin_box = create_spin_box<double, QDoubleSpinBox>(10, 0.1);
 
+		_moving_average_length_spin_box = create_spin_box<double, QSpinBox>(10, 1, 1);
+
 		_distribution_combo = new QComboBox();
 		_distribution_combo->addItems(distribution_types);
 
@@ -158,6 +176,7 @@ public:
 		_quadratic_spline_checkbox = new QCheckBox("Quadratic Spline");
 		_cubic_spline_checkbox = new QCheckBox("Cubic Spline");
 		_hermite_spline_checkbox = new QCheckBox("Hermite Spline");
+		_moving_average_checkbox = new QCheckBox("Moving Average");
 
 		_function_checkbox->setChecked(true);
 		_function_combo = new QComboBox();
@@ -207,6 +226,22 @@ public:
 		}
 		_hermite_spline_boundaries_combo->setCurrentIndex(hermite_spline_default_boundaries_type_index);
 
+		_moving_average_combo = new QComboBox();
+		for (const auto& name : moving_average_types | std::views::keys) {
+			_moving_average_combo->addItem(name);
+		}
+		_moving_average_combo->setCurrentIndex(moving_average_type_index);
+
+		_exponential_moving_average_checkbox = new QCheckBox("Exponential Moving Average");
+		_exponential_moving_average_alpha_spin_box = create_spin_box<double, QDoubleSpinBox>(0.5, 0.01, 0, 1);
+		connect(_exponential_moving_average_alpha_spin_box, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, &PlotWindow::update_plot);
+
+		_exponential_moving_average_combo = new QComboBox();
+		for (const auto& name : exponential_moving_average_types | std::views::keys) {
+			_exponential_moving_average_combo->addItem(name);
+		}
+		_exponential_moving_average_combo->setCurrentIndex(exponential_moving_average_type_index);
+
 		_view_reset_button = new QPushButton("Reset View");
 
 		connect(_n_spin_box, QOverload<int>::of(&QSpinBox::valueChanged), this, &PlotWindow::update_plot);
@@ -215,13 +250,16 @@ public:
 		connect(_a_spin_box, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, &PlotWindow::update_plot);
 		connect(_b_spin_box, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, &PlotWindow::update_plot);
 
+		connect(_moving_average_length_spin_box, QOverload<int>::of(&QSpinBox::valueChanged), this, &PlotWindow::update_plot);
+
 		for (const auto checkbox : {
 			_function_checkbox, _points_checkbox, _poly_checkbox, _pade_checkbox, _barycentric_checkbox, _poly_eqv_spline_checkbox,
-			_step_spline_checkbox, _linear_spline_checkbox, _quadratic_spline_checkbox, _cubic_spline_checkbox, _hermite_spline_checkbox}) {
+			_step_spline_checkbox, _linear_spline_checkbox, _quadratic_spline_checkbox, _cubic_spline_checkbox, _hermite_spline_checkbox,
+			_moving_average_checkbox, _exponential_moving_average_checkbox}) {
 			connect(checkbox, &QCheckBox::toggled, this, &PlotWindow::update_plot);
 		}
 
-		for (const auto combo : {_distribution_combo, _function_combo, _poly_combo, _barycentric_combo, _step_spline_combo, _quadratic_spline_combo, _cubic_spline_combo, _hermite_spline_combo, _hermite_spline_boundaries_combo}) {
+		for (const auto combo : {_distribution_combo, _function_combo, _poly_combo, _barycentric_combo, _step_spline_combo, _quadratic_spline_combo, _cubic_spline_combo, _hermite_spline_combo, _hermite_spline_boundaries_combo, _moving_average_combo, _exponential_moving_average_combo}) {
 			connect(combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &PlotWindow::update_plot);
 		}
 
@@ -283,6 +321,12 @@ public:
 		interpolation_layout->addWidget(_hermite_spline_checkbox);
 		interpolation_layout->addWidget(_hermite_spline_combo);
 		interpolation_layout->addWidget(_hermite_spline_boundaries_combo);
+		interpolation_layout->addWidget(_moving_average_checkbox);
+		interpolation_layout->addWidget(_moving_average_length_spin_box);
+		interpolation_layout->addWidget(_moving_average_combo);
+		interpolation_layout->addWidget(_exponential_moving_average_checkbox);
+		interpolation_layout->addWidget(_exponential_moving_average_alpha_spin_box);
+		interpolation_layout->addWidget(_exponential_moving_average_combo);
 
 		control_layout->addLayout(n_layout);
 		control_layout->addLayout(a_b_layout);
@@ -430,6 +474,12 @@ private:
 		if (_hermite_spline_checkbox->isChecked()) {
 			add_graph("Hermite Spline", xx, alfi::spline::HermiteSpline<>(X, Y, hermite_spline_types[_hermite_spline_combo->currentIndex()].second, hermite_spline_boundaries_types[_hermite_spline_boundaries_combo->currentIndex()].second)(xx));
 		}
+		if (_moving_average_checkbox->isChecked()) {
+			add_graph("Moving Average", xx, alfi::smooth::MovingAverage<>(X, Y, _moving_average_length_spin_box->value(), moving_average_types[_moving_average_combo->currentIndex()].second)(xx));
+		}
+		if (_exponential_moving_average_checkbox->isChecked()) {
+			add_graph("Exponential Moving Average", xx, alfi::smooth::ExponentialMovingAverage<>(X, Y, _moving_average_length_spin_box->value(), _exponential_moving_average_alpha_spin_box->value(), exponential_moving_average_types[_exponential_moving_average_combo->currentIndex()].second)(xx));
+		}
 
 		if (_default_axis_ranges) {
 			_default_axis_ranges = false;
@@ -463,6 +513,7 @@ private:
 	QCheckBox* _quadratic_spline_checkbox;
 	QCheckBox* _cubic_spline_checkbox;
 	QCheckBox* _hermite_spline_checkbox;
+	QCheckBox* _moving_average_checkbox;
 	QComboBox* _distribution_combo;
 	QComboBox* _function_combo;
 	QComboBox* _poly_combo;
@@ -472,6 +523,11 @@ private:
 	QComboBox* _cubic_spline_combo;
 	QComboBox* _hermite_spline_combo;
 	QComboBox* _hermite_spline_boundaries_combo;
+	QSpinBox* _moving_average_length_spin_box;
+	QComboBox* _moving_average_combo;
+	QCheckBox* _exponential_moving_average_checkbox;
+	QDoubleSpinBox* _exponential_moving_average_alpha_spin_box;
+	QComboBox* _exponential_moving_average_combo;
 	QPushButton* _view_reset_button;
 };
 
